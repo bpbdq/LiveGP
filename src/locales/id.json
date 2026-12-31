@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Arah tangkai not dan pemuatan",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "Arah tangkai not yang diatur manual tetap dipertahankan. Penempatan otomatis diperbaiki dan tanda istirahat yang bertumpuk di beberapa suara dipisahkan.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Aplikasi lebih cepat dibuka dan pergantian SoundFont lebih cepat. Versi web memakai kembali SoundFont bawaan dalam cache setelah pembaruan.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Memperbaiki masalah penyimpanan hasil pemotongan gambar saat beralih cepat antara latar siang dan malam.",
   "谱面显示与平板适配": "Notasi dan tampilan tablet",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "Arah tangkai not garis miring tunggal mengikuti partitur asli. TAB kini juga melingkari not setengah yang memuat senar teredam (X).",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "Tampilan imersif Bilibili di iPad diperbaiki dengan tetap mendukung rotasi otomatis.",

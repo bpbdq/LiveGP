@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { unzipSync } from "fflate";
-import { archive, mode } from "./archive.mjs";
+import { mode } from "./archive.mjs";
+import { testFiles } from "./test-files.mjs";
 
 test("Toy cleans up only its own legacy workers after a versioned page loads", async t => {
   assert.equal(mode, "toy");
-  const files = unzipSync(readFileSync(archive));
+  const files = testFiles();
   const roots = ["/toy/livegp/", "/toy/livegpbeta/"];
   const legacy = ["offline-e2c0cd356485bdae.js", "offline-c6a1e12a07e12913.js"];
   for (const name of legacy) assert.ok(!files[name]);

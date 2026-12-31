@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Sens des hampes et chargement",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "La partition respecte le sens des hampes réglé manuellement. Le placement automatique est amélioré et les silences de voix différentes ne se superposent plus.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Démarrage et changement de banque de sons plus rapides. La version web réutilise la banque intégrée en cache après une mise à jour.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Le recadrage est désormais enregistré même si vous passez rapidement du fond de jour au fond de nuit.",
   "谱面显示与平板适配": "Notation et affichage sur tablette",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "Les hampes des barres obliques isolées suivent la partition d’origine. En tablature, les blanches comprenant des cordes étouffées (X) sont désormais entourées.",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "Affichage immersif amélioré sur iPad dans Bilibili, avec rotation automatique.",

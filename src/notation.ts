@@ -1,3 +1,5 @@
+import { staleStemHint } from "../scripts/gp-stems.mjs";
+
 // Keep stable display IDs across redraws. MIDI still uses the original bars.
 function repeatVoices(source, bar, model) {
   const notes = new Map();
@@ -75,12 +77,34 @@ function connectRepeat(bar) {
   }
 }
 
-export function setNotation(track, options, audio, model) {
+// Evaluate after voice projection. A text, chord or program in a hidden
+// voice must not split an otherwise uninterrupted run of visible rests.
+export function separateRestBars(track, selectedVoice) {
+  const separate = new Set<number>();
+  // GPIF changes between beats have no note glyph. alphaTab places the
+  // track program on the primary voice, including a setup event at tick 0.
+  if (selectedVoice <= 0)
+    for (const s of track.sounds) if (s.at > 0) separate.add(s.bar);
+  for (const {bar} of track.bars) {
+    if (!bar.isRestOnly) continue;
+    if (bar.simileMark || bar.sustainPedals.length || (bar.index > 0 && bar.hasChanges) ||
+        bar.masterBar.tempoAutomations.some(a => a.text?.trim()) ||
+        bar.voices.some(v => v.beats.some(b => b.text?.trim() || b.hasChord ||
+          b.lyrics?.some(Boolean) || (b.absolutePlaybackStart > 0 &&
+            b.automations.some(a => a.type === 2 || a.type === 5)))))
+      separate.add(bar.index);
+  }
+  return separate;
+}
+
+export function setNotation(track, options, audio, model, selectedVoice = -1) {
   // Capture unfiltered voices once. Repeated bars may refer to other repeats.
   if (!track.notation) {
     const sources = new Map();
     for (const row of track.bars) {
       const b = row.bar, mark = b.simileMark;
+      if (b.staff && !b.staff.liveGPStaleStems && b.voices[0]?.beats.some(staleStemHint))
+        b.staff.liveGPStaleStems = true;
       const ref = mark === 1 ? b.previousBar : b.previousBar?.previousBar;
       row.source = mark ? sources.get(ref) : row;
       sources.set(b,row.source);
@@ -89,6 +113,11 @@ export function setNotation(track, options, audio, model) {
       row.original = {voices:row.voices, simileMark:mark, _isEmpty:b._isEmpty,
         _isRestOnly:b._isRestOnly, shortestDuration:b.shortestDuration};
       row.slashes = row.voices.flatMap(v=>v.beats.filter(beat=>beat.slashed && beat.notes.length));
+    }
+    // Preserve both halves of a two-bar repeat if either source sounds.
+    for (const row of track.bars) {
+      if (row.mark === 2) row.pairSource = sources.get(row.bar.nextBar);
+      if (row.mark === 3) row.pairSource = sources.get(row.bar.previousBar);
     }
     track.notation = true;
   }
@@ -101,6 +130,11 @@ export function setNotation(track, options, audio, model) {
     if (expand && !audio) {
       Object.assign(b,row.source.original,{simileMark:0,voices:row.copies});
     } else Object.assign(b,row.original);
+    if (!audio && selectedVoice >= 0 && b.simileMark && row.source) {
+      const silent = source => source.voices[selectedVoice]?.isRestOnly ?? true;
+      if (silent(row.source) && (row.mark === 1 || (row.pairSource && silent(row.pairSource))))
+        b.simileMark = 0;
+    }
     row.displayFilled = expand && !audio ? row.source.filled : row.filled;
   }
   if (options.expandSimiles && !audio)

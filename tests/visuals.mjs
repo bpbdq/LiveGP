@@ -79,6 +79,52 @@ test("Single-note 8va/8vb use the ledger threshold and follow pitched repeat sla
   }
 });
 
+test("Automatic 8va and 8vb bridge rests until a complete silent measure in that voice", () => {
+  const note = (step, ottava = 2) => ({
+    ottava, notes: [{liveGPSteps:step,isVisible:true}], duration:4,
+  });
+  const rest = (duration = 4) => ({ottava:2, notes:[], isRest:true, duration, isFullBarRest:duration===1});
+  for (const [step,mark] of [[-6,1],[14,3]]) {
+    const hit = () => note(step);
+    const bars = [
+      [hit(),rest(),hit(),rest()],
+      [rest(),rest(),hit(),rest()],
+      [hit(),rest(),rest(),rest()],
+      [rest(),rest(),rest(),hit()], // 6 quarter rests across a barline
+      [rest(1)],
+      [rest(),hit(),rest(),rest()],
+      [rest(),rest(),rest(),rest()],
+      [rest(),hit(),rest(),rest()],
+    ].map(beats => ({masterBar:{}, voices:[{beats},{beats:[note(4)]}]}));
+    const staff = {bars};
+    const read = () => bars.map(b=>b.voices[0].beats.map(bt=>bt.liveGPOttava ?? 0));
+    autoOttava(staff,1,3);
+    assert.deepEqual(read(),[
+      [mark,mark,mark,mark], [mark,mark,mark,mark], [mark,mark,mark,mark], [mark,mark,mark,mark],
+      [0], [0,mark,0,0], [0,0,0,0], [0,mark,0,0],
+    ]);
+    autoOttava(staff,2,3);
+    assert.ok(read().flat().every(x=>x===0), "rests cannot turn isolated notes into a consecutive run");
+    autoOttava(staff,1,3);
+    autoOttava(staff,0,3);
+    assert.ok(read().flat().every(x=>x===0));
+  }
+});
+
+test("Octave bridges stop at ordinary notes, direction changes, written marks and repeats", () => {
+  const note = (liveGPSteps = -6) => ({ottava:2, notes:[{liveGPSteps,isVisible:true}]});
+  const rest = () => ({ottava:2, notes:[], isRest:true});
+  const bar = (...beats) => ({masterBar:{},voices:[{beats}]});
+  const authored = {...rest(),ottava:1};
+  const bars = [bar(note(),rest(),note(3),rest(),note()),bar(note(),rest(),note(14)),
+    bar(note(),rest(),authored,rest(),note(),rest()),bar(rest(),note())];
+  bars[3].masterBar.isRepeatStart = true;
+  autoOttava({bars},1,3);
+  assert.deepEqual(bars.map(b=>b.voices[0].beats.map(bt=>bt.liveGPOttava ?? 0)),
+    [[1,0,0,0,1],[1,0,3],[1,0,0,0,1,0],[0,1]]);
+  assert.equal(authored.ottava,1);
+});
+
 test("A hammer-on or pull-off must qualify for the octave line at its own pitch", () => {
   function range(start, middle, end, repeat = false, duration = 8) {
     const [a, b, c] = [start, middle, end].map(liveGPSteps => ({
@@ -198,6 +244,14 @@ test("Photo crop, night fallback, persistent controls and real GP gestures", asy
     assert.ok(await page.isVisible(".personal .papers + #paperSettings"));
     assert.ok(await page.isVisible(".personal .papers legend"));
   };
+  const applyCrop = async () => {
+    await page.click("#applyCrop");
+    await page.waitForFunction(() => {
+      const editor = document.querySelector("#cropEditor");
+      return !editor.open || editor.querySelector("[role=alert]").textContent;
+    });
+    assert.equal(await page.textContent("#cropEditor [role=alert]"), "");
+  };
   await settings();
   await page.uncheck('[data-field="g.techniques"]');
   await page.waitForFunction(() => !window.motion());
@@ -208,8 +262,7 @@ test("Photo crop, night fallback, persistent controls and real GP gestures", asy
   await page.waitForSelector("#cropEditor[open]");
   await page.locator("#cropZoom").press("End");
   await page.locator("#cropX").press("Home");
-  await page.click("#applyCrop");
-  await page.waitForSelector("#cropEditor", { state: "hidden" });
+  await applyCrop();
   await page.keyboard.press("Escape");
   await page.waitForSelector("#paperImage:visible");
   const pixel = () =>
@@ -236,8 +289,21 @@ test("Photo crop, night fallback, persistent controls and real GP gestures", asy
   assert.equal(await page.inputValue("#cropX"), "0");
   await page.keyboard.press("Escape");
   await page.setInputFiles("[data-slot=night] input", "src/author.png");
-  await page.click("#applyCrop");
-  await page.waitForSelector("#cropEditor", { state: "hidden" });
+  await applyCrop();
+  // Close one editor and open the other before the queued close event fires.
+  await page.click("[data-slot=day] button:nth-of-type(2)");
+  await page.evaluate(() => {
+    const editor = document.querySelector("#cropEditor");
+    const closed = new Promise(resolve => editor.addEventListener("close", () => resolve(), { once: true }));
+    editor.querySelector(".title button").click();
+    document.querySelector("[data-slot=night] button:nth-of-type(2)").click();
+    return closed;
+  });
+  await page.locator("#cropZoom").press("End");
+  await applyCrop();
+  await page.click("[data-slot=night] button:nth-of-type(2)");
+  assert.equal(await page.inputValue("#cropZoom"), "500");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForFunction(() => {

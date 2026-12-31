@@ -5,20 +5,32 @@ import {
   type Preference,
 } from "./locale";
 
-// Bundle the dictionaries with the app so languages also work offline and
-// in Toy WebViews. The original Chinese literals double as message IDs.
+// The source messages are Simplified Chinese. Load one other dictionary at
+// a time. All chunks are local and included in the PWA's offline manifest.
 const files = import.meta.glob<Record<string, string>>("./locales/*.json", {
-  eager: true,
   import: "default",
 });
 let messages: Record<string, string> = {};
 export let locale: Locale = "zh-CN";
-export function setLocale(choice: Preference) {
-  locale = choice === "auto" ? detectLocale(navigator) : choice;
-  messages = files["./locales/" + locale + ".json"] ?? {};
+let selection = 0;
+export async function setLocale(choice: Preference) {
+  const ticket = ++selection;
+  const next = choice === "auto" ? detectLocale(navigator) : choice;
+  const load = files["./locales/" + next + ".json"];
+  let dictionary = {};
+  try {
+    if (load) dictionary = await load();
+  } catch (error) {
+    if (ticket !== selection) return false;
+    throw error;
+  }
+  if (ticket !== selection) return false;
+  locale = next;
+  messages = dictionary;
   document.documentElement.lang = locale;
   document.documentElement.dir =
     locale === "ar" || locale === "ur" ? "rtl" : "ltr";
+  return true;
 }
 
 // Keep a Latin chord, number or file name from reordering adjacent Arabic text.

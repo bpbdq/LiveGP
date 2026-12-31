@@ -4,6 +4,9 @@ import path from "node:path";
 import {hash,writePwa} from "./scripts/pwa.mjs";
 import {targets} from "./scripts/targets.mjs";
 import {adaptNumbered} from "./scripts/numbered.mjs";
+import {voiceRestSteps} from "./scripts/voice-rest.mjs";
+import {gpStemDirection} from "./scripts/gp-stems.mjs";
+import {soundFontPatches} from "./scripts/soundfont.mjs";
 export default defineConfig(({ mode }) => {
   const online = Object.hasOwn(targets, mode),
     out = online ? "dist-" + mode : "dist";
@@ -80,6 +83,17 @@ export default defineConfig(({ mode }) => {
     )
     .replaceAll("\r\n", "\n");
   for (const [match, replacement] of [
+    ...soundFontPatches,
+    // Reuse large GP entries already inflated asynchronously by the browser.
+    // Only the GP7/8 importer supplies a map, keyed by the exact byte offset.
+    ["try {\n\t\t\t\tentries = fileSystem.read();",
+     "try {\n        fileSystem.liveGPChunks = this.settings.importer.liveGPChunks;\n        entries = fileSystem.read();"],
+    ["if (compressed) {\n\t\t\t\tconst inflated = this._inflater.inflate(uncompressedSize, this._maxDecodingBufferSize);",
+     `const chunk = this.liveGPChunks?.get(readable.position);
+      if (compressed && chunk && (chunk.data.length === uncompressedSize || ((flags & 8) && !uncompressedSize))) {
+        data = chunk.data;
+        readable.skip(chunk.packed);
+      } else $&`],
     // Only GP beat annotations use mixed scripts. Keep lyrics and section titles independent.
     ["var textEffectInfo = {", String.raw`
     const liveGPCjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\u3099-\u309c\u30a0-\u30ff\uff01-\uff9f]/u;
@@ -146,10 +160,11 @@ export default defineConfig(({ mode }) => {
       for (const g of this._barBeginGlyphs) g.x = g.width / 2 + 6;`],
     ["for (const g of this._barBeginGlyphs) {\n\t\t\t\tconst right = this.x + g.width;",
      "for (const g of this._barBeginGlyphs) {\n\t\t\t\tconst right = this.x + g.x + g.width / 2;"],
-    // LiveGP's SVGs allow overflow. A centered bar number is already visible
-    // across the left edge of its own tile, so the previous tile must skip it.
-    ["if (effectBand.computeLocalXRange(range) && effectBand.x + range.xStart < 0)",
-     'if (effectBand.info.effectId !== "BarNumber" && effectBand.computeLocalXRange(range) && effectBand.x + range.xStart < 0)'],
+    // SVG tiles show overflow. Painting the next bar's overhang here would
+    // duplicate its entire effect band (lyrics, bar numbers, etc.) whenever
+    // just the first glyph crosses the edge. Clipped canvases still need it.
+    ["if (end < this.barRenderers.length) this.barRenderers[end].paintLeftOverhang(x, y, canvas);",
+     "if (!(canvas instanceof SvgCanvas) && end < this.barRenderers.length) this.barRenderers[end].paintLeftOverhang(x, y, canvas);"],
     ['this._noteString = n.isDead ? "x" : fret.toString();',
      'this._noteString = n.isDead ? "X" : fret.toString();'],
     // Tied dead notes still store a fret for playback. Keep the TAB symbol.
@@ -354,6 +369,18 @@ export default defineConfig(({ mode }) => {
           return this.beat.duration === 2 && !this._isGrace && this._notes.length > 0
             && this.maxStringNote.string - this.minStringNote.string === this._notes.length - 1
             && this._notes.every(g => !g.isEmpty && /^(?:[0-9]+|X)$/.test(g._noteString));
+        }
+        // Share the actual ink boundary with the rhythm stem. A tall oval
+        // has a slightly higher center and more room around its fret column.
+        get liveGPHalfOval() {
+          const tall = this._notes.length > 2;
+          const pad = this.renderer.resources.tablatureFont.size / 2;
+          const ys = this._notes.map(g => g.y);
+          return {
+            tall,
+            top: Math.min(...ys) - pad - (tall ? 4 : 1),
+            bottom: Math.max(...ys) + pad + (tall ? 2 : 1)
+          };
         }`],
     // Keep tremolo strokes next to the oval. Only a bottom-string oval
     // needs extra stem length below the normal rhythm baseline.
@@ -366,12 +393,10 @@ export default defineConfig(({ mode }) => {
       `g.paintCentered(cx, cy, canvas, w);
         }
         if (this.liveGPHalf) {
-          const ys = notes.map(g=>g.y);
-          const top = Math.min(...ys), bottom = Math.max(...ys);
-          const tall = notes.length > 2;
-          const x = cx + w/2, y = cy + (top+bottom)/2 - (tall ? 1 : 0);
+          const { top, bottom, tall } = this.liveGPHalfOval;
+          const x = cx + w/2, y = cy + (top+bottom)/2;
           const rx = w/2 + (tall ? 4 : 3.5);
-          const ry = (bottom-top+res.tablatureFont.size)/2 + (tall ? 3 : 1);
+          const ry = (bottom-top)/2;
           const k = tall ? .7 : .552285;
           canvas.beginPath();
           canvas.moveTo(x,y-ry);
@@ -463,6 +488,60 @@ export default defineConfig(({ mode }) => {
       }
       for (let k = 0; k < groupBands.length; k++) {`,
     ],
+    // Keep GP8's automatic stem hints separate from UserTransposedPitchStemOrientation.
+    // In particular, a leading rest must not claim the direction of a whole beam.
+    ['case "GPVersion":', '$&\n          this.liveGP8 = parseInt(n.innerText, 10) === 8;'],
+    ['const beatId = node.getAttribute("id");', '$&\n      if (this.liveGP8) beat.liveGPStemHint = null;'],
+    ['case "TransposedPitchStemOrientation":',
+     `$&
+        if (this.liveGP8) {
+          beat.liveGPStemHint = c.innerText === "Upward" ? 0 : c.innerText === "Downward" ? 1 : null;
+          break;
+        }`],
+    ["clone.preferredBeamDirection = original.preferredBeamDirection;",
+     "$&\n      clone.liveGPStemHint = original.liveGPStemHint;"],
+    // checkBeat also probes the first beat of the next group. Commit a flip
+    // only after accepting that beat, and ignore GP8 overrides on rests.
+    ["if (beat.invertBeamDirection) this.invertBeamDirection = true;", ""],
+    ["if (this.preferredBeamDirection == null && beat.preferredBeamDirection !== null) this.preferredBeamDirection = beat.preferredBeamDirection;",
+     `if (!beat.isRest || beat.liveGPStemHint === undefined) {
+          if (beat.invertBeamDirection) this.invertBeamDirection = true;
+          $&
+        }`],
+    ["var ScoreBarRenderer = class ScoreBarRenderer extends LineBarRenderer {",
+     gpStemDirection.toString() + "\n$&"],
+    ["if (helper.preferredBeamDirection !== null) return helper.preferredBeamDirection;",
+     `$&
+      const gpDirection = gpStemDirection(helper);
+      if (gpDirection != null) return this._invertBeamDirection(helper, gpDirection);`],
+    // Choose a free staff line before reserving the rest's collision box.
+    // This hook is inside the automatic branch, after authored rest positions.
+    [
+      "var ScoreBeatGlyph = class ScoreBeatGlyph extends BeatOnNoteGlyphBase {",
+      voiceRestSteps.toString() + "\n$&",
+    ],
+    [
+      "if (beat.duration === 1 && lineCount !== 1 && lineCount !== 3) steps -= 2;",
+      "$&\n\t\t\t\tsteps = voiceRestSteps(beat, steps, BeamingHelper.computeLineHeightsForRest);",
+    ],
+    // Collision slots are keyed by displayStart. Test the full interval,
+    // including a taller rest that encloses the first voice completely.
+    ["applyRestCollisionOffset(beat, currentY, linesToPixel) {",
+     "$&\n      if (Number.isFinite(beat.restDisplayTone) && Number.isFinite(beat.restDisplayOctave)) return 0;"],
+    ["reservedAreas.has(beat.playbackStart)", "reservedAreas.has(beat.displayStart)"],
+    ["reservedAreas.get(beat.playbackStart)", "reservedAreas.get(beat.displayStart)"],
+    ["oldRestTopY >= slotTopY && oldRestTopY <= slotBottomY || oldRestBottomY >= slotTopY && oldRestBottomY <= slotBottomY",
+     "oldRestTopY <= slotBottomY && oldRestBottomY >= slotTopY"],
+    // A two-voice GP8 staff places the second voice below the first.
+    ["if (beat.voice.index === 1) newRestTopY = reservedSlots.topY",
+     `const bar = beat.voice.bar;
+      const lower = beat.liveGPStemHint !== undefined && !bar.staff.isPercussion &&
+          bar.staff.standardNotationLineCount === 5 && bar.filledVoices.size === 2;
+      if (beat.voice.index === 1 && !lower) newRestTopY = reservedSlots.topY`],
+    ["else newRestTopY = reservedSlots.bottomY;",
+     "else newRestTopY = reservedSlots.bottomY + (lower ? linesToPixel : 0);"],
+    ["existingRests.has(this.container.beat.playbackStart) && existingRests.get(this.container.beat.playbackStart).has(this.container.beat.playbackDuration) && existingRests.get(this.container.beat.playbackStart).get(this.container.beat.playbackDuration)",
+     "existingRests.get(this.container.beat.displayStart)?.has(this.container.beat.playbackDuration) && existingRests.get(this.container.beat.displayStart).get(this.container.beat.playbackDuration)"],
     // Keep automatic ottavas out of GP's authored values and MIDI generation.
     [
       "get displayValueWithoutBend() {",
@@ -709,8 +788,9 @@ export default defineConfig(({ mode }) => {
           const tremolo = half && beat.isTremolo && numbers.beatEffects.get("tremolo");
           const extend = tremolo && numbers.minStringNote.string === 1;
           const markBottom = tremolo && cy + tremolo.y + tremolo.height;
-          const start = extend ? markBottom + .75
+          let start = extend ? markBottom + .75
             : tremolo ? Math.min(markBottom + 2, bottomY - 5) : Math.max(topY, lastLine + 3);
+          if (half && !tremolo) start = Math.max(start, cy + numbers.y + numbers.liveGPHalfOval.bottom + 3.5);
           const end = extend ? start + 4 : bottomY;
           if (end > start) canvas.fillRect(x, start, this.smuflMetrics.stemThickness, end - start);
           return;
@@ -832,6 +912,12 @@ export default defineConfig(({ mode }) => {
       "else presetIndex = this._getPresetIndex(c.bank & 2047, presetNumber);",
       "else presetIndex = this._getPresetIndex(c.bank & 16383, presetNumber);",
     ],
+    // A simile is painted in the staff background. Some imports also
+    // carry an explicit rest on the same beat. Keep its bounds, not its ink.
+    [
+      "this.voiceContainer.paint(cx + this.x, cy + this.y, canvas);",
+      "if (!this.bar.simileMark || !this.bar.isRestOnly) this.voiceContainer.paint(cx + this.x, cy + this.y, canvas);",
+    ],
     [
       "return StaffDisplayResolver.isPrimaryForElement(this.staff, this.resolveRestsDisplay());",
       "return this.bar.simileMark === 0;",
@@ -896,10 +982,20 @@ export default defineConfig(({ mode }) => {
       parts.set(url, { file, offset, length: Math.min(chunk, size - offset) });
       urls.push("./" + url);
     }
-    return { name, url: urls[0], parts: urls, size };
+    return { name, url: urls[0], parts: urls, size, chunk };
   }
   const songAssets = songs.map((f,i) => media(f, dir + "/" + f, "songs/" + i + ".gp", "songs/" + i));
   const fontAssets = fonts.map(f => media(f, fontPath(f), "SoundFonts/" + f, "SoundFonts/GeneralUser-GS"));
+  // Keep only the absolute fret positions used by LiveGP. Omit diagram
+  // metadata, note names and redundant fingering labels from the client.
+  const guitar = JSON.parse(fs.readFileSync("node_modules/@tombatossals/chords-db/lib/guitar.json","utf8"));
+  const positions = Object.create(null);
+  for (const [key, groups] of Object.entries(guitar.chords)) {
+    const bySuffix = positions[key] = Object.create(null);
+    for (const group of groups)
+      bySuffix[group.suffix] ??= group.positions.map(p =>
+        p.frets.map(fret => fret > 0 ? fret + p.baseFret - 1 : fret));
+  }
   return {
     base: "./",
     publicDir: false,
@@ -910,6 +1006,7 @@ export default defineConfig(({ mode }) => {
       __initialSong__: JSON.stringify(initialSong),
       __songs__: JSON.stringify(songAssets),
       __fonts__: JSON.stringify(fontAssets),
+      __guitarPositions__: JSON.stringify(positions),
     },
     build: { outDir: out },
     plugins: [
@@ -918,8 +1015,18 @@ export default defineConfig(({ mode }) => {
         transformIndexHtml(html) {
           return html.replace(
             "<!-- engine -->",
-            '<link rel="license" href="./'+licenseUrl+'"><script src="./'+engineUrl+'"></script>',
+            '<link rel="license" href="./'+licenseUrl+'"><link rel="preload" as="font" type="font/woff2" crossorigin href="./engine/font/Bravura.woff2"><script defer src="./'+engineUrl+'"></script>',
           );
+        },
+        configurePreviewServer(server) {
+          if (online) return;
+          // Vite does not recognize these binary extensions. Avoid running
+          // gzip over entire local banks and GP archives on every switch.
+          server.middlewares.use((req, _res, next) => {
+            if (/^\/(?:SoundFonts\/[^/?]+\.sf[23]|songs\/[^/?]+\.gp)(?:\?|$)/i.test(req.url))
+              req.headers["accept-encoding"] = "identity";
+            next();
+          });
         },
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
@@ -950,7 +1057,12 @@ export default defineConfig(({ mode }) => {
                 ? "application/javascript"
                 : "application/octet-stream",
             );
-            fs.createReadStream(file).pipe(res);
+            const size = fs.statSync(file).size;
+            res.setHeader("Content-Length", size);
+            if (req.method === "HEAD") return res.end();
+            const stream = fs.createReadStream(file, { highWaterMark: 256 * 1024 });
+            res.on("close", () => stream.destroy());
+            stream.on("error", err => res.destroy(err)).pipe(res);
           });
         },
         writeBundle() {

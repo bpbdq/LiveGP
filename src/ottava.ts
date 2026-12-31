@@ -55,5 +55,32 @@ export function autoOttava(staff, count: number, lines: number) {
       }
     }
     flush();
+    // Join existing marks in this voice. A silent measure is a break, but
+    // rests on either side of a barline do not add up to a silent measure.
+    const rests = [];
+    let mark: number | undefined;
+    for (const bar of staff.bars) {
+      const beats = bar.voices[i]?.beats;
+      const silent = !beats || beats.every(b => b.isRest || b.isEmpty);
+      const previous = bar.previousBar?.masterBar;
+      if (silent || bar.masterBar.isRepeatStart || previous?.isRepeatEnd ||
+          previous?.directions?.size || bar.masterBar.directions?.size ||
+          (previous && previous.alternateEndings !== bar.masterBar.alternateEndings)) {
+        mark = undefined;
+        rests.length = 0;
+        if (silent) continue;
+      }
+      for (const b of beats) {
+        if (mark != null && b.isRest && b.ottava === 2 && !b.slashed && !b.graceType) {
+          rests.push(b);
+          continue;
+        }
+        // Only fill the gap when the next note also qualified independently.
+        if (mark != null && mark === b.liveGPOttava)
+          for (const rest of rests) rest.liveGPOttava = mark;
+        mark = b.liveGPOttava;
+        rests.length = 0;
+      }
+    }
   }
 }

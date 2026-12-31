@@ -1,5 +1,6 @@
 import { msg } from "./i18n";
 import {inToy} from "./host";
+import {bankCache} from "../scripts/bank-cache.mjs";
 
 // Compile the install and registration paths out of non-PWA releases, even on
 // a preview origin where the host has not injected the Toy SDK.
@@ -26,7 +27,48 @@ if (inToy && "serviceWorker" in navigator) {
   }
 }
 
-const worker = __pwaEnabled__ && document.querySelector<HTMLMetaElement>('meta[name="livegp-worker"]')?.content;
+const manifest = __pwaEnabled__ && !inToy && document.querySelector<HTMLMetaElement>('meta[name="livegp-worker"]');
+const worker = manifest && manifest.content;
+function offlineSupport() {
+  try {
+    return __pwaEnabled__ && worker && isSecureContext && window.caches && navigator.serviceWorker;
+  } catch {
+    return undefined;
+  }
+}
+const service = offlineSupport();
+// On first visit, the page needs the same large, content-addressed media
+// as the offline worker. Pass it to this build's cache before installation
+// instead of racing a second download on the same connection.
+let completeInitialLoad = () => {};
+const startup = new Promise<void>(resolve => { completeInitialLoad = resolve; });
+const writes = new Set<Promise<void>>();
+let warming = !!(worker && service && service.controller?.scriptURL !== new URL(worker,location.href).href);
+let banks: ReturnType<typeof bankCache> | undefined;
+export async function fetchMedia(url: string, size?: number) {
+  if (!__pwaEnabled__ || !warming || !manifest || !manifest.dataset.revision || !size) return fetch(url);
+  const scope = new URL("./",location.href).href;
+  if (/^\.\/SoundFonts\/[\w-]+-[a-f0-9]{16}-\d+\.bin$/.test(url)) {
+    banks ??= bankCache(scope);
+    return banks.part(new URL(url,scope).href,size);
+  }
+  const response = await fetch(url);
+  if (!url.startsWith("./songs/") || !response.ok || response.redirected) return response;
+  const name = "livegp:" + scope + ":" + manifest.dataset.revision;
+  const task = (async () => {
+    const copy = await response.clone().blob();
+    if (copy.size !== size) return;
+    const cache = await caches.open(name);
+    await cache.put(new URL(url,scope).href, new Response(copy));
+  })().catch(() => { /* The worker retries missing resources. */ });
+  writes.add(task);
+  task.then(() => writes.delete(task));
+  return response;
+}
+export function initialMediaReady() {
+  warming = false;
+  completeInitialLoad();
+}
 let prompt: any;
 let status = "请使用 HTTPS 或 localhost 打开发布版。";
 function show(text:string) {
@@ -48,7 +90,9 @@ export async function installApp(){
   show(status);
   try{await request.prompt()}catch{show("请通过浏览器菜单安装。")}
 }
-if(__pwaEnabled__ && !inToy && worker && isSecureContext && "serviceWorker" in navigator){
+if (__pwaEnabled__ && worker && isSecureContext && !service)
+  show("当前环境无法启用离线缓存，仍可在线使用。");
+if(__pwaEnabled__ && worker && service){
   window.addEventListener("beforeinstallprompt",e=>{
     e.preventDefault();prompt=e;show(status);
   });
@@ -56,7 +100,9 @@ if(__pwaEnabled__ && !inToy && worker && isSecureContext && "serviceWorker" in n
   show("正在缓存乐谱、字体与音色库…");
   window.addEventListener("load",async()=>{
     try{
-      const reg=await navigator.serviceWorker.register(worker,{scope:"./"});
+      await startup;
+      await Promise.all(writes);
+      const reg=await service.register(worker,{scope:"./"});
       const sw=reg.installing||reg.waiting||reg.active;
       if(!sw)throw Error();
       const check=()=>{

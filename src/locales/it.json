@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Direzione dei gambi e caricamento",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "Il pentagramma rispetta la direzione dei gambi impostata a mano. Migliorata la disposizione automatica e separate le pause sovrapposte di voci diverse.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Avvio e cambio di SoundFont più rapidi. Dopo un aggiornamento la versione web riutilizza il SoundFont integrato già in cache.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Risolto un problema che impediva di salvare il ritaglio passando rapidamente dallo sfondo diurno a quello notturno.",
   "谱面显示与平板适配": "Notazione e vista su tablet",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "Le barre ritmiche singole rispettano la direzione del gambo originale. In tablatura vengono cerchiate anche le minime con corde smorzate (X).",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "Migliorata la modalità immersiva di Bilibili su iPad mantenendo la rotazione automatica.",

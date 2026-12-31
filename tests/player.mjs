@@ -113,6 +113,29 @@ test("Chord previews use the clicked event and leave playback in place", async (
     assert.equal(await page.innerText("#panel h2"), "F5");
     await page.keyboard.press("Escape");
   }
+  await t.test("The score stays still when the first chord appears or disappears", async () => {
+    await page.click('[data-page="library"]');
+    await page.click('[data-action="song:song:忘れてやらない.gp"]');
+    await page.waitForSelector("#play:enabled");
+    await page.selectOption("#track", {label: "Lead Guitar"});
+    await page.waitForSelector("#play:enabled");
+    const first = await page.evaluate(() => previewTest.chords().find(c => !c.clear).at);
+    assert.ok(first > 0);
+    const measure = async tick => {
+      await page.evaluate(n => previewTest.jump(n), tick);
+      await buttons.first().waitFor({state: tick ? "visible" : "detached"});
+      return page.evaluate(() => ["#toolbar", "#view", "#scoreArea"].map(selector => {
+        const {top, height} = document.querySelector(selector).getBoundingClientRect();
+        return [top, height];
+      }));
+    };
+    for (const [width,height] of [[1920,1080],[1366,768],[844,390],[390,844]]) {
+      await page.setViewportSize({width,height});
+      const before = await measure(0);
+      assert.deepEqual(await measure(first), before, "first chord at " + width);
+      assert.deepEqual(await measure(0), before, "rewind at " + width);
+    }
+  });
 });
 test("Browser integration", async (t) => {
   const server = await createServer({

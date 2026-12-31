@@ -1,16 +1,19 @@
 import "./style.css";
 import {bindShell, isolate, languagePicker, locale, msg, setLocale} from "./i18n";
 import {preference} from "./locale";
-import {installApp,installPanel} from "./install";
+import {initialMediaReady,installApp,installPanel} from "./install";
 import {numberedStaves} from "./melody";
-import {setNotation} from "./notation";
+import {separateRestBars, setNotation} from "./notation";
 import {topNote} from "../scripts/numbered.mjs";
 declare const __engineUrl__: string;
 import { createBacking } from "./backing";
 import { createPaper } from "./paper";
 import { autoOttava } from "./ottava";
+import { soundFontLoader, type CheckedFont } from "./soundfont";
+import { inflateGP } from "./gp-archive";
 import {
   readPresets,
+  needsNewPrograms,
   patchId,
   patchName,
   presetFor,
@@ -68,7 +71,7 @@ import {
   save,
   read,
   putFile,
-  custom,
+  customLibrary,
   erase,
   describe,
   warn,
@@ -179,7 +182,9 @@ const g = getState("livegp", {
 delete g.keepAwake;
 if (g.followTheme) g.night = systemDark.matches;
 g.language = preference(g.language);
-setLocale(g.language);
+// A failed optional translation must not block the score or change the
+// preference saved for the next launch.
+await setLocale(g.language).catch(() => setLocale("zh-CN"));
 // The first font preview stored 11 even when the size was never edited.
 if (!g.barSizeDefault12 && g.barNumberSize === 11) g.barNumberSize = 12;
 g.barSizeDefault12 = true;
@@ -320,14 +325,16 @@ function cursorHeight(master) {
   const limit = next?.visualBounds.y ?? row.y + row.h;
   return Math.max(box.h, Math.min(bottom, limit) - box.y);
 }
-function isRestBar(index: number) {
+// A condensed repeat has one symbol and no individual note positions.
+// Give it the same full-width timeline as an unpitched rest measure.
+function usesBarCursor(index: number) {
   if (!tr) return false;
   if (api.tickCache?.multiBarRestInfo?.has(index)) return true;
   const staves = tr.t.liveGPNumberedStaves ?? tr.t.staves;
   return staves.every(staff => {
     const b = staff.bars[index];
-    return b && !b.simileMark && b.voices.every(voice =>
-      voice.beats.every(beat => beat.isRest || beat.isEmpty));
+    return b && (b.simileMark || b.voices.every(voice =>
+      voice.beats.every(beat => beat.isRest || beat.isEmpty)));
   });
 }
 // alphaTab only assigns bounds to the first bar of a multi-bar rest.
@@ -347,7 +354,7 @@ function restSpan(index: number) {
   return restSpans.get(index);
 }
 api.customCursorHandler = new class extends A.ToNextBeatAnimatingCursorHandler {
-  liveGPIsRest = isRestBar;
+  liveGPIsRest = usesBarCursor;
   placeBarCursor(cursor, beat) {
     const master = beat.barBounds.masterBarBounds;
     const { x, y, w } = master.visualBounds;
@@ -413,20 +420,9 @@ function checkReady() {
   }
 }
 api.playerReady.on(checkReady);
-api.soundFontLoaded.on(() => {
-  waiting = 0;
-  checkReady();
-});
-function fallback() {
-  if (g.font !== fonts[0]?.id) {
-    warn(msg("该音色库无法加载，已切回默认音色库"));
-    loadFont(fonts[0]);
-  } else {
-    waiting = 0;
-    warn(msg("音色库加载失败，仍可读谱，请在设置中重试"));
-  }
-}
-async function loadFont(f) {
+const switchBank = soundFontLoader(api);
+let bankRequest = 0, fontSelection = 0;
+async function loadFont(f, checked?: CheckedFont, retry = false) {
   if (!api.player) {
     warn(readOnlyControls());
     return;
@@ -434,33 +430,62 @@ async function loadFont(f) {
   if (!f) return;
   resume ||= playing;
   api.pause();
-  waiting++;
+  const request = waiting = ++bankRequest;
   g.font = f.id;
   save("livegp", g);
-  $("play").disabled = true;
+  checkReady();
   $("play").title = msg("正在加载音色库");
   try {
-    const bytes = await read(f);
-    if (g.font !== f.id) return;
-    if (!bytes || String.fromCharCode(...bytes.slice(8, 12)) !== "sfbk")
-      throw Error();
-    const list = readPresets(bytes);
-    if (g.font !== f.id) return;
-    presets = new Map(list.map((x) => [patchId(x), x]));
-    api.loadSoundFont(bytes.buffer, false);
-    if (score) render(true);
+    const next = await switchBank(f, checked, retry);
+    if (waiting !== request || !next) return;
+    presets = next;
   } catch {
-    if (g.font === f.id) fallback();
+    if (waiting !== request) return;
+    if (fonts[0] && f.id !== fonts[0].id) {
+      warn(msg("该音色库无法加载，已切回默认音色库"));
+      return loadFont(fonts[0]);
+    }
+    waiting = 0;
+    resume = false;
+    $("play").title = msg("音色库加载失败，仍可读谱，请在设置中重试");
+    warn($("play").title);
+    return;
   }
+  waiting = 0;
+  if (score && !loading && timeline.length) {
+    if (needsNewPrograms(model.tracks, mix, presets)) {
+      prepareMidi(false);
+      api.loadMidiForScore();
+    } else if (!reloading) {
+      // Two banks may store the same program at different internal indices.
+      // Replay the channel changes to the current position without relayout.
+      if (tick > 0) {
+        api.playbackRange = null;
+        api.tickPosition = 0;
+        setRange();
+        seek(tick);
+      }
+      mixAudio();
+      refresh(true);
+    }
+  }
+  checkReady();
 }
-api.player?.soundFontLoadFailed?.on(fallback);
 const metadata = new WeakMap<object,ReturnType<typeof xmlMeta>>();
-function parse(bytes) {
+async function parse(bytes, current: () => boolean) {
   const settings = new A.Settings();
   settings.importer.liveGPMetadata = (s, xml) => metadata.set(s,xmlMeta(xml));
-  return A.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  settings.importer.liveGPChunks = await inflateGP(bytes, settings.importer.maxDecodingBufferSize, current);
+  if (!current()) return;
+  try {
+    return A.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  } finally {
+    settings.importer.liveGPChunks = undefined;
+  }
 }
+let scoreChoice = 0;
 async function openSong(entry, prepared?, importedBytes?: Uint8Array) {
+  scoreChoice++;
   persist();
   halt();
   panel.close();
@@ -472,7 +497,8 @@ async function openSong(entry, prepared?, importedBytes?: Uint8Array) {
   try {
     const bytes = importedBytes ?? await read(entry);
     if (token !== session) return;
-    const next = prepared || parse(bytes);
+    const next = prepared || await parse(bytes, () => token === session);
+    if (token !== session) return;
     // Let the loading indicator paint and honor another song choice between
     // the GP parser and the more expensive layout / MIDI generation.
     if (!prepared) {
@@ -632,18 +658,33 @@ function applyVoices(audio) {
     if (!audio && track !== tr && track.idleLayout === layout) continue;
     track.idleLayout = audio || track === tr ? undefined : layout;
     const selectedVoice = p.voice;
-    const selected = track === tr && selectedVoice >= 0 && !audio && !numbered();
+    const selected = track === tr && selectedVoice >= 0 && !audio;
     track.t.liveGPNumberedStaves = undefined;
-    setNotation(track,g,audio,A.model);
+    setNotation(track,g,audio,A.model,selected ? selectedVoice : -1);
     for (const row of track.bars) {
       const { bar: b, st } = row;
       const voices = b.voices;
+      b.liveGPReflowStems = shift !== 0 || (selected && row.displayFilled.length > 1);
       // alphaTab indexes the voice array by both voice.index and bar.filledVoices.
       b.filledVoices.clear();
       for (const ix of selected ? [0] : row.displayFilled) b.filledVoices.add(ix);
       voices.forEach((voice, index) => (voice.index = index));
-      b.voices = selected ? [voices[selectedVoice] || silent(voices[0], b)] : voices;
-      if (selected) b.voices[0].index = 0;
+      if (selected) {
+        // GP fills unused voice slots with a single invisible quarter beat.
+        // Treat that slot as a full measure only in the isolated display.
+        // A retained % already represents the entire measure. Its original
+        // first beat is invisible and is also alphaTab's playback anchor.
+        const source = voices[selectedVoice];
+        const voice = b.simileMark ? voices[0] :
+          !source?.beats.length || source.isEmpty ? (row.restVoice ??= silent(null, b)) : source;
+        b.voices = [voice];
+        voice.index = 0;
+        // Layout and the cursor's multi-rest map both read these bar fields.
+        // setNotation restores the original values for MIDI and all voices.
+        b._isEmpty = voice.isEmpty;
+        b._isRestOnly = voice.isRestOnly;
+        b.shortestDuration = voice.shortestDuration;
+      }
       if (!track.drum) {
         st.displayTranspositionPitch = row.display - shift;
         st.liveGPCapo = st.capo + (track.strings ? shift : 0);
@@ -655,8 +696,10 @@ function applyVoices(audio) {
         b.keySignature = shift ? pc(row.key + shift * 7 + 5) - 5 : row.key;
       }
     }
+    if (!audio && track === tr)
+      track.t.liveGPSeparateRests = separateRestBars(track, selectedVoice);
     if (!audio && track === tr && numbered()) {
-      const indices = p.voice >= 0 ? [p.voice] : track.voices.length ? track.voices : [0];
+      const indices = selected ? [0] : track.voices.length ? track.voices : [0];
       const lines = numberedStaves(track,indices,silent);
       track.t.liveGPNumberedStaves = lines;
       for (const line of lines) for (const bar of line.bars) {
@@ -671,12 +714,14 @@ function applyVoices(audio) {
 function silent(v, b) {
   const voice = new A.model.Voice();
   voice.bar = b;
-  voice.index = p.voice;
+  voice.index = 0;
   const beat = new A.model.Beat();
   beat.duration = 1;
   beat.playbackDuration = b.masterBar.calculateDuration();
   beat.displayDuration = beat.playbackDuration;
   voice.addBeat(beat);
+  voice.shortestDuration = beat.duration;
+  voice._beatLookup = new Map([[0, beat]]);
   return voice;
 }
 const tabFaces = [
@@ -704,19 +749,19 @@ function prepareTabFont() {
   if (hint) hint.hidden = g.tabFont !== "din";
   return document.fonts.load(css,"0123456789").catch(() => []);
 }
+function prepareMidi(first: boolean) {
+  // Ignore stale positions until the worker accepts the new file.
+  resume = !first && (resume || playing);
+  reloading = true;
+  checkReady();
+  seekAfter = tick;
+  api.stop();
+  api.playbackRange = null;
+}
 function render(reload = false) {
   if (!score) return;
   const first = api.score !== score;
-  if (reload) {
-    // Stop/ready notifications from the previous MIDI can arrive before
-    // the worker accepts the new file and restores the playback position.
-    resume = !first && (resume || playing);
-    reloading = true;
-    checkReady();
-    seekAfter = tick;
-    api.stop();
-    api.playbackRange = null;
-  }
+  if (reload) prepareMidi(first);
   api.settings.display.layoutMode = g.layout;
   score.stylesheet.hideDynamics = !(g.showDynamics ?? scoreShowsDynamics);
   // Use the user's preference even if the GP enables rests on only some tracks.
@@ -838,7 +883,7 @@ function finishMidi(endTick: number) {
   setRange();
   mixAudio();
   tempo();
-  // The worker can load MIDI twice at startup, emitting a zero position after each load.
+  // The worker emits a zero position after a MIDI load.
   // Hold the restored position until the sequencer acknowledges the seek.
   tick = Math.max(0, Math.min(seekAfter ?? tick, total)) || 0;
   drawSections();
@@ -1170,7 +1215,7 @@ function refresh(force = false, bpm = 0) {
   // cross the next barline early. Condensed rests share a single renderer.
   const span = restSpan(bar);
   const visible = span?.first ?? bar, last = span?.last ?? bar;
-  const rest = (visible !== last || isRestBar(bar)) &&
+  const rest = (visible !== last || usesBarCursor(bar)) &&
     api.boundsLookup?.findMasterBarByIndex(visible);
   vp.classList.toggle("in-rest", !!rest);
   if (rest) {
@@ -1720,10 +1765,11 @@ let pending: any,
 const allFonts = () => [...fonts, ...customFonts];
 async function reloadLibrary() {
   try {
-    customFonts = await custom("font:");
+    const local = await customLibrary();
+    customFonts = local.fonts;
     library = [
       ...songs.map((x) => ({ ...getState("info" + x.id, {}), ...x })),
-      ...(await custom("gp:")),
+      ...local.songs,
     ];
   } catch {
     library = songs;
@@ -2104,6 +2150,15 @@ function chordPanel() {
 const releases = [
   {
     version,
+    title: "符干方向与加载优化",
+    changes: [
+      "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。",
+      "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。",
+      "修复快速切换日夜背景时无法保存裁剪的问题。",
+    ],
+  },
+  {
+    version: "1.0.1",
     title: "谱面显示与平板适配",
     changes: [
       "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。",
@@ -2304,7 +2359,7 @@ const releases = [
 function aboutPage() {
   const url = "https://space.bilibili.com/5928152";
   return `<section class="author"><img src="${avatar}" alt="bpbd" width="76" height="76">
-  <div><h2 dir="ltr">LiveGP <small>v${version}</small></h2><div>${msg("作者")} <strong>bpbd</strong> · <a dir="ltr" href="https://github.com/bpbdq/LiveGP">GitHub</a></div>
+  <div><h2 dir="ltr">LiveGP <small>v${version}</small></h2><div>${msg("作者")} <strong>bpbd</strong></div>
   ${inToy ? '<button class="visitAuthor">'+msg("访问 B 站主页")+'</button>' : '<a dir="ltr" href="' + url + '">' + url + '</a>'}</div></section>
   <p>${msg("LiveGP 仅在本机处理导入的文件，不读取 B 站账号资料，不使用云存档。清除当前站点数据会移除本地记录。")}</p>
   <p><bdi>© 2026 bpbd</bdi> · ${msg("保留所有权利。")}<br>${msg("个人学习、练习及其他非商业用途可免费使用。商业使用、二次发布或提供衍生服务须事先取得作者书面许可。")}</p>
@@ -2662,7 +2717,7 @@ body.onclick = async (e) => {
       $("import").click();
       break;
     case "retryFont":
-      await loadFont(allFonts().find((f) => f.id === g.font) || fonts[0]);
+      await loadFont(allFonts().find((f) => f.id === g.font) || fonts[0], undefined, true);
       break;
     case "importSF":
       $("sf").click();
@@ -2803,8 +2858,16 @@ body.addEventListener("input", (event) => {
   $("masterLevel").textContent = g.volume + "%";
   setMasterVolume();
 });
-function changeLanguage() {
-  setLocale(g.language);
+async function changeLanguage(choice = g.language) {
+  try {
+    if (!await setLocale(choice)) return;
+  } catch (error) {
+    if ($("language")) $("language").value = g.language;
+    warn(msg("加载失败 · {0}",error.message));
+    return;
+  }
+  g.language = choice;
+  persist();
   translateShell();
   if (loading) {
     $("empty").textContent = msg("正在读取 {0}", loading);
@@ -2845,9 +2908,7 @@ body.onchange = (e) => {
     field = el.dataset.field;
   if (!field) return;
   if (field === "g.language") {
-    g.language = preference(el.value);
-    changeLanguage();
-    persist();
+    changeLanguage(preference(el.value));
     return;
   }
   if (field==="showStage") { $("stageToggle").click(); return; }
@@ -2865,6 +2926,7 @@ body.onchange = (e) => {
     return;
   }
   if (field === "g.font") {
+    fontSelection++;
     el.disabled = true;
     loadFont(allFonts().find((f) => f.id === el.value)).finally(() => {
       if (panel.open && page === "settings") {
@@ -2974,32 +3036,43 @@ for (const id of ["import", "sf"])
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    const selection = id === "sf" ? ++fontSelection : ++scoreChoice;
     try {
       const cap=await capacity();
       if(cap && cap.free<file.size+10485760)warn(msg("可用空间较少，导入后可能无法保存，请及时备份"));
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (id === "sf") {
+        if (selection !== fontSelection) return;
         if (String.fromCharCode(...bytes.slice(8, 12)) !== "sfbk")
           return warn(msg("不支持的音色库格式"));
+        let list: Preset[];
         try {
-          readPresets(bytes);
+          list = readPresets(bytes);
         } catch {
           return warn(msg("音色库损坏或没有可用预设，继续使用当前音色库"));
         }
         const f = await putFile(file, bytes, "font:");
         await reloadLibrary();
-        await loadFont(f);
-        openPanel("settings");
+        if (selection !== fontSelection) return;
+        await loadFont(f, {bytes, list});
+        if (selection === fontSelection && panel.open && page === "settings") {
+          const top = body.scrollTop;
+          openPanel("settings");
+          body.scrollTop = top;
+        }
         return;
       }
-      const parsed = parse(bytes),
-        info = describe(parsed);
+      if (selection !== scoreChoice) return;
+      const parsed = await parse(bytes, () => selection === scoreChoice);
+      if (selection !== scoreChoice) return;
+      const info = describe(parsed);
       const versions = library.filter((x) => !x.url && x.name === file.name);
       const old = versions.find((x) => x.id === item?.id) || versions[0];
       if (old) {
         for (const version of versions) {
           if (version.size !== file.size) continue;
           const original = await read(version);
+          if (selection !== scoreChoice) return;
           if (
             original?.length === bytes.length &&
             bytes.every((v, i) => original[i] === v)
@@ -3012,7 +3085,7 @@ for (const id of ["import", "sf"])
       }
       const f = await putFile(file, bytes, "gp:", info);
       await reloadLibrary();
-      openSong(f, parsed, bytes);
+      if (selection === scoreChoice) openSong(f, parsed, bytes);
     } catch (e) {
       fail(e);
     }
@@ -3022,13 +3095,14 @@ function bootstrap() {
     if (g.font === "sf:GeneralUser GS v1_471.sf2") g.font = fonts[0]?.id;
     g.fontMigration040 = true;
   }
-  loadFont(allFonts().find((f) => f.id === g.font) || fonts[0]);
   const first =
     library.find((x) => x.id === g.last) ||
     library.find((x) => x.id === "song:" + __initialSong__) ||
     library[0];
-  if (first) openSong(first);
-  else {
+  const opening = first ? openSong(first) : undefined;
+  const bank = loadFont(allFonts().find((f) => f.id === g.font) || fonts[0]);
+  Promise.allSettled([opening,bank]).then(initialMediaReady);
+  if (!first) {
     $("empty").textContent = msg("从曲库导入 Guitar Pro 乐谱");
     openPanel("library");
   }

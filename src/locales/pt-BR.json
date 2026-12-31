@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Direção das hastes e carregamento",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "A pauta mantém a direção das hastes definida manualmente. Melhoramos a disposição automática e separamos as pausas sobrepostas de vozes diferentes.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Inicialização e troca de SoundFont mais rápidas. Após uma atualização, a versão web reutiliza o SoundFont padrão em cache.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Corrigimos um erro que impedia salvar o recorte ao alternar rapidamente entre os fundos diurno e noturno.",
   "谱面显示与平板适配": "Notação e visualização em tablets",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "As barras rítmicas isoladas seguem a direção da haste da partitura original. A tablatura agora também circula as mínimas com cordas abafadas (X).",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "A exibição imersiva do Bilibili no iPad foi aprimorada, mantendo a rotação automática.",

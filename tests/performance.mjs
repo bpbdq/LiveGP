@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   visits,
   atVisit,
@@ -116,8 +116,7 @@ test("Capo shift is bounded by every guitar and bass", () => {
   assert.deepEqual(capoRange([guitar]), { low: -2, high: 3 });
   assert.deepEqual(capoRange([guitar, bass]), { low: 0, high: 3 });
 });
-test("Real SoundFont banks, individual overrides and missing preset fallback", (t) => {
-  if (!existsSync("用户资料/SoundFonts")) return t.skip("Local SoundFonts unavailable");
+test("Real SoundFont banks, individual overrides and missing preset fallback", () => {
   for (const file of readdirSync("用户资料/SoundFonts").filter((n) =>
     /\.sf[23]$/i.test(n),
   )) {

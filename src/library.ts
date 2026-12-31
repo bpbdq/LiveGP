@@ -1,6 +1,7 @@
 import { msg } from "./i18n";
+import { fetchMedia } from "./install";
 import { get, set, del, keys, settings } from "./storage";
-type Asset = {name:string, url:string, parts?:string[], size?:number};
+type Asset = {name:string, url:string, parts?:string[], size?:number, chunk?:number};
 declare const __songs__: Asset[], __fonts__: Asset[];
 export const songs = __songs__.map(asset => ({...asset, id: "song:" + asset.name}));
 export const fonts = __fonts__.map(asset => ({...asset, id: "sf:" + asset.name}));
@@ -37,7 +38,7 @@ export async function read(item) {
     // A score usually fits in one part. Use that buffer directly. For the
     // soundfont overlap two downloads, keeping peak memory bounded on phones.
     if (item.parts.length === 1) {
-      const part = await read({url:item.parts[0],name:item.name});
+      const part = await read({url:item.parts[0],name:item.name,size:item.size});
       if (part.length !== item.size) throw Error(msg("资源不完整 {0}", item.name));
       return part;
     }
@@ -45,7 +46,9 @@ export async function read(item) {
     let offset = 0;
     for (let i = 0; i < item.parts.length; i += 2) {
       const pair = await Promise.all(
-        item.parts.slice(i, i + 2).map(url => read({url, name:item.name})),
+        item.parts.slice(i, i + 2).map((url,j) => read({
+          url, name:item.name, size:Math.min(item.chunk,item.size - (i+j)*item.chunk)
+        })),
       );
       for (const part of pair) {
         if (offset + part.length > bytes.length) throw Error(msg("资源不完整 {0}", item.name));
@@ -57,17 +60,22 @@ export async function read(item) {
     return bytes;
   }
   if (item.url) {
-    const r = await fetch(item.url);
+    const r = await fetchMedia(item.url,item.size);
     if (!r.ok) throw Error(msg("资源加载失败 {0}", item.name));
-    return new Uint8Array(await r.arrayBuffer());
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (item.size && bytes.length !== item.size) throw Error(msg("资源不完整 {0}", item.name));
+    return bytes;
   }
   return item.bytes || (await get(item.id));
 }
-export const custom = async (prefix) =>
-  (await keys())
-    .filter((k) => String(k).startsWith(prefix))
-    .map((id) => ({ id, ...getState("info" + id, {}) }))
-    .filter((x) => x.name);
+export async function customLibrary() {
+  const ids = await keys();
+  const entries = (prefix: string) => ids
+    .filter(k => String(k).startsWith(prefix))
+    .map(id => ({ ...getState("info" + id, {}), id }))
+    .filter(x => x.name);
+  return {fonts: entries("font:"), songs: entries("gp:")};
+}
 export async function erase(item, clear) {
   await del(item.id);
   await del("backing:" + item.id);
@@ -126,17 +134,20 @@ export function describe(score) {
   };
 }
 export async function fileId(prefix, bytes: Uint8Array<ArrayBuffer>, secure = !!crypto.subtle) {
-  const digest = secure
-    ? Array.from(
-        new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-      ).join("-")
-    : bytes.reduce(
-        (v, n) => Math.imul(v ^ n, 16777619),
-        -2128831035,
-      ) +
-      "-" +
-      bytes.length;
-  return prefix + digest;
+  if (secure) {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return prefix + Array.from(new Uint8Array(digest)).join("-");
+  }
+  // Preserve IDs used by HTTP/WebView backups. Yield between chunks so a
+  // large local SF2 does not block controls for the duration of the scan.
+  let hash = -2128831035;
+  const chunk = 4 * 1024 * 1024;
+  for (let start = 0; start < bytes.length; start += chunk) {
+    if (start) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    const end = Math.min(start + chunk, bytes.length);
+    for (let i = start; i < end; i++) hash = Math.imul(hash ^ bytes[i], 16777619);
+  }
+  return prefix + hash + "-" + bytes.length;
 }
 export async function putFile(
   file,
@@ -149,7 +160,8 @@ export async function putFile(
   const id = await fileId(prefix,bytes),
     old = getState("info" + id, {});
   const item: any = { ...old, ...info, name: file.name, id, size: file.size };
-  if (old.name && await get(id)) return old;
+  // A key lookup avoids deserializing an entire bank on duplicate import.
+  if (old.name && (await keys()).includes(id)) return { ...old, id };
   try {
     await set(id, bytes);
     if (!save("info" + id, item)) throw Error(msg("无法保存曲库索引"));

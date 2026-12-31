@@ -2,10 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { unzipSync } from "fflate";
-
-import { archive, target } from "./archive.mjs";
-const files = unzipSync(readFileSync(archive));
+import { target } from "./archive.mjs";
+import { testFiles } from "./test-files.mjs";
+const files = testFiles();
 if (target.hashed) {
   assert.ok(Object.keys(files).some(k => /^engine\/alphaTab-[a-f0-9]{16}\.js$/.test(k)));
   assert.ok(Object.keys(files).some(k => /^LICENSE-[a-f0-9]{16}\.txt$/.test(k)));

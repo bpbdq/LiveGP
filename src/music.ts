@@ -1,5 +1,5 @@
 import * as Chord from "@tonaljs/chord";
-import guitar from "@tombatossals/chords-db/lib/guitar.json";
+declare const __guitarPositions__: Record<string, Record<string, number[][]>>;
 export const pc = (n: number) => ((n % 12) + 12) % 12;
 const sharp = "C C# D D# E F F# G G# A A# B".split(" "),
   flat = "C Db D Eb E F Gb G Ab A Bb B".split(" ");
@@ -158,11 +158,8 @@ export function fingerings(c, st, capo, frets = 24) {
       "B",
     ][root(d.tonic)];
     const suffix = name.slice(d.tonic.length) || "major";
-    const group = guitar.chords[key]?.find(
-      (x) => x.suffix === (suffix === "m" ? "minor" : suffix),
-    );
-    for (const p of group?.positions || []) {
-      let f = p.frets.map((x) => (x > 0 ? x + p.baseFret - 1 : x));
+    const shapes = __guitarPositions__[key]?.[suffix === "m" ? "minor" : suffix];
+    for (const f of Array.isArray(shapes) ? shapes : []) {
       if (valid(f) && !list.some((a) => a.f.join() === f.join()))
         list.push({ source: "参考", f });
     }
@@ -345,10 +342,6 @@ export function analyze(score, raw) {
     const staff = t.staves[0],
       drum = staff.isPercussion || t.isPercussion,
       strings = !drum && staff.showTablature;
-    // Read the original staves once, before filtering voices or expanding %.
-    // Other tracks can have their own chord names over this track's silence.
-    const separateRests = new Set<number>();
-    t.liveGPSeparateRests = separateRests;
     const beats = [],
       trackLyrics = new Map(),
       hints = [],
@@ -358,10 +351,6 @@ export function analyze(score, raw) {
     let max = 0;
     for (const st of t.staves)
       for (const bar of st.bars) {
-        if (bar.isRestOnly && (bar.simileMark || bar.sustainPedals.length ||
-            bar.masterBar.tempoAutomations.some(a => a.text?.trim()) ||
-            (bar.index > 0 && bar.hasChanges)))
-          separateRests.add(bar.index);
         bars.push({
           st,
           bar,
@@ -373,11 +362,6 @@ export function analyze(score, raw) {
           for (const b of v.beats) {
             const at = b.absolutePlaybackStart;
             if (!b.isEmpty) voices.add(v.index);
-            // alphaTab inserts an initial program event at tick 0. Only
-            // subsequent instrument/bank events are actual sound changes.
-            if (bar.isRestOnly && (b.text?.trim() || b.hasChord || b.lyrics?.some(Boolean) ||
-                (at > 0 && b.automations.some(a => a.type === 2 || a.type === 5))))
-              separateRests.add(bar.index);
             if (b.chord?.name && !chords.has(at))
               chords.set(at, {
                 at,
@@ -426,8 +410,6 @@ export function analyze(score, raw) {
         candidates.find((b) => b.displayStart === offset && !b.isEmpty) ??
         candidates.find((b) => b.playbackStart === offset);
       s.at = mb.start + (beat?.playbackStart ?? offset);
-      // GPIF also allows changes between beats, without a text glyph.
-      if (s.at > 0) separateRests.add(s.bar);
       s.program ??=
         beat?.automations.find((a) => a.type === 2)?.value ??
         t.playbackInfo.program;

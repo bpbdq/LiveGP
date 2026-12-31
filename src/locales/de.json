@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Halsrichtung und schnelleres Laden",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "Manuell gesetzte Halsrichtungen bleiben erhalten. Die automatische Ausrichtung wurde verbessert und überlappende Pausen verschiedener Stimmen werden getrennt.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Schnellerer Start und SoundFont-Wechsel. Die Webversion nutzt die zwischengespeicherte SoundFont auch nach Updates.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Beim schnellen Wechsel zwischen Tag- und Nachthintergrund lässt sich der Bildausschnitt wieder speichern.",
   "谱面显示与平板适配": "Notenbild und Tablet-Ansicht",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "Einzelne Rhythmusstriche übernehmen die Halsrichtung aus der Partitur. In der Tabulatur werden halbe Noten auch bei gedämpften Saiten (X) eingekreist.",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "Verbesserte Vollbildansicht auf dem iPad in Bilibili mit automatischer Drehung.",

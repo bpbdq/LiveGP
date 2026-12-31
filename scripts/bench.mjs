@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 const server = await createServer({
-  server: { host: "127.0.0.1", port: 5389 },
+  server: { host: "127.0.0.1", port: Number(process.env.LIVEGP_BENCH_PORT) || 5389, open: false },
   logLevel: "error",
 });
 await server.listen();

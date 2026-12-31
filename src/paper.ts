@@ -148,7 +148,8 @@ export function createPaper(g, persist) {
     if (saving) e.preventDefault();
   };
   editor.onclose = () => {
-    draft = null;
+    // A queued close event can arrive after the next crop has opened.
+    if (!editor.open) draft = null;
   };
   apply.onclick = async () => {
     if (saving) return;

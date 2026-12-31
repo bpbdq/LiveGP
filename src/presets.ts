@@ -105,6 +105,15 @@ export function soundChanges(track, timeline) {
   return result;
 }
 
+// Preset names and ordering do not affect the MIDI program numbers.
+export function needsNewPrograms(tracks, mix, index: Map<number, Preset>) {
+  return tracks.some(track => {
+    const m = mix(track.t.index);
+    return track.performanceSounds?.some(s => s.sentPatch != null &&
+      s.sentPatch !== patchId(presetFor(index, track, m, s).preset));
+  });
+}
+
 export function programMidi(
   A,
   file,
@@ -125,6 +134,7 @@ export function programMidi(
     replacements.add(i);
     for (const s of steps) {
       const { preset } = presetFor(index, track, m, s);
+      s.sentPatch = patchId(preset);
       const when = Math.max(0, Math.round(s.at + shift));
       for (const ch of new Set([pi.primaryChannel, pi.secondaryChannel])) {
         changes.push(

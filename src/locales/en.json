@@ -1,4 +1,8 @@
 {
+  "符干方向与加载优化": "Stem direction and faster loading",
+  "五线谱优先保留手动指定的符干方向，改进自动排布，分开重叠的多声部休止符。": "Standard notation preserves manual stem directions, improves automatic placement and separates overlapping rests in different voices.",
+  "加快启动和音色库切换。网页版升级时可复用已缓存的内置音色库。": "Faster startup and SoundFont switching. Web updates reuse the cached built-in SoundFont.",
+  "修复快速切换日夜背景时无法保存裁剪的问题。": "Fixed an issue that prevented saving a crop when switching quickly between day and night backgrounds.",
   "谱面显示与平板适配": "Notation and tablet layout",
   "五线谱的单斜线符干跟随原谱，TAB 补全含闷音 X 的二分音符圆圈。": "Single slash notes follow the original stem direction. TAB now circles half notes that include muted strings marked X.",
   "优化 B 站 iPad 沉浸显示，保留自动旋转。": "Improved immersive display on iPad in Bilibili while keeping automatic rotation.",

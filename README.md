@@ -2,11 +2,18 @@
 
 **简体中文** · [English](README.en.md)
 
-**代码版本 v1.0.1** · 在线体验 [网页版](https://livegp.new-corgi-1849.chatgpt.site/) / [哔哩哔哩版](https://www.bilibili.com/toy/livegp)
+**代码版本 v1.1.0** · 在线体验 [网页版](https://livegp.new-corgi-1849.chatgpt.site/) / [哔哩哔哩版](https://www.bilibili.com/toy/livegp)
 
 在浏览器里阅读 Guitar Pro 乐谱，跟着指板、鼓组和时间轴练习。支持切换音轨、变速播放和循环练习。
 
 **LiveGP © 2026 bpbd** · [GitHub 项目](https://github.com/bpbdq/LiveGP) · [哔哩哔哩空间](https://space.bilibili.com/5928152)
+
+## v1.1.0 更新
+
+- 五线谱优先采用原谱手动指定的符干方向，自动模式会随音高、连桁和声部变化调整。
+- 修复多声部休止符重叠、重复小节多出全休止符、谱面分块处歌词叠印和 TAB 二分音符的符干穿过数字等问题。
+- 同方向的自动 8va、8vb 可以跨过短休止，遇到完整休止小节会断开。和弦出现或消失时，谱面保持原位。
+- 加快首次加载和音色库切换。网页版升级时复用内容未变的内置音色库缓存。
 
 ## 本地运行
 

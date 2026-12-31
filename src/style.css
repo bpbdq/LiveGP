@@ -576,13 +576,24 @@ kbd { font:600 13px/1.5 system-ui; background:var(--bg); border:1px solid var(--
   background: var(--light);
 }
 @media (min-width: 1100px) and (min-height: 600px) {
+  /* Reserve the current chord's row even while #progression is empty.
+     The horizontal space stays available to the other controls. */
+  #tools {
+    --current-chord-size: clamp(18px, 1.3vw, 23px);
+    --chord-height: calc(1.4 * var(--current-chord-size) + 8px);
+    min-height: calc(var(--chord-height) + 10px);
+  }
+  #progression {
+    height: var(--chord-height);
+    line-height: 1.4;
+  }
   #progression button {
     font-size: clamp(16px, 1.15vw, 20px);
     gap: 12px;
     padding-inline: 10px;
   }
   #progression button:first-child {
-    font-size: clamp(18px, 1.3vw, 23px);
+    font-size: var(--current-chord-size);
   }
 }
 #hint {
@@ -1150,6 +1161,18 @@ summary {
     gap: 5px;
     white-space: nowrap;
   }
+}
+/* Keep the notation picker reachable next to the current chord on phones.
+   Zoom and the remaining controls still scroll in the same row. */
+@media (max-width: 430px) {
+  #tools { gap: 4px; padding-inline-start: 6px; }
+  #progression { gap: 1px; }
+  #tools #progression button { gap: 4px; padding-inline: 4px; }
+  #tools #view { padding-inline-start: 4px; }
+  #stageToggle { margin-inline: 0 2px; }
+}
+@media (max-width: 359px) {
+  #view { order: -2; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
   header {

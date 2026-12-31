@@ -2,11 +2,18 @@
 
 [简体中文](README.md) · **English**
 
-**Source version v1.0.1** · Try it online [Web app](https://livegp.new-corgi-1849.chatgpt.site/) / [Bilibili](https://www.bilibili.com/toy/livegp)
+**Source version v1.1.0** · Try it online [Web app](https://livegp.new-corgi-1849.chatgpt.site/) / [Bilibili](https://www.bilibili.com/toy/livegp)
 
 Read Guitar Pro scores in your browser and practice with a visual fretboard, drum kit, and timeline. Switch tracks, adjust playback speed, or loop a passage.
 
 **LiveGP © 2026 bpbd** · [GitHub repository](https://github.com/bpbdq/LiveGP) · [Bilibili profile](https://space.bilibili.com/5928152)
+
+## What's new in v1.1.0
+
+- Standard notation respects manually set stem directions. Automatic stems adapt to pitch, beaming, and visible voices.
+- Fixed overlapping rests, extra rests under repeat symbols, doubled lyrics at rendering boundaries, and stems crossing half-note fret numbers in TAB.
+- Automatic 8va and 8vb lines can span short rests but stop at a full bar of silence. The score stays in place when chord labels appear or disappear.
+- Faster startup and SoundFont switching. The web app reuses the cached built-in SoundFont across updates when its content is unchanged.
 
 ## Run locally
 
