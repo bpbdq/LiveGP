@@ -1,5 +1,9 @@
 # LiveGP
 
+**简体中文** · [English](README.en.md)
+
+**代码版本 v1.0.1** · 在线体验 [网页版](https://livegp.new-corgi-1849.chatgpt.site/) / [哔哩哔哩版](https://www.bilibili.com/toy/livegp)
+
 在浏览器里阅读 Guitar Pro 乐谱，跟着指板、鼓组和时间轴练习。支持切换音轨、变速播放和循环练习。
 
 **LiveGP © 2026 bpbd** · [GitHub 项目](https://github.com/bpbdq/LiveGP) · [哔哩哔哩空间](https://space.bilibili.com/5928152)
