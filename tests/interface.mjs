@@ -959,6 +959,17 @@ test("Render isolated 8va above and 8vb below the staff, including authored low 
         const example = A.importer.ScoreLoader.loadAlphaTex(blocks.join(" | "));
         await openSong({id:'song:octave-rests.gp',name:'Octave rests.gp'},example);
       };
+      window.writtenKeyboardProbe = async () => {
+        const example = A.importer.ScoreLoader.loadAlphaTex(
+          Array(5).fill("r.4 0.6.4 r.4 0.6.4").join(" | ")
+        );
+        const staff = example.tracks[0].staves[0];
+        staff.showTablature = false;
+        for (const bar of staff.bars)
+          for (const beat of bar.voices[0].beats)
+            if (!beat.isRest) beat.ottava = 3;
+        await openSong({id:'song:written-octaves.gp',name:'Written octaves.gp'},example);
+      };
     `,
     });
   });
@@ -1013,6 +1024,22 @@ test("Render isolated 8va above and 8vb below the staff, including authored low 
   // silent measure starts a separate mark above / below the second pair.
   assert.equal(await high.count(), 2);
   assert.equal(await low.count(), 2);
+
+  // A keyboard has no TAB even if the previous track was in TAB-only mode.
+  // Its ten written shifts span five bars and two horizontal SVG fragments.
+  await p.selectOption("#view", "3");
+  await low.first().waitFor({state:"detached"});
+  await p.evaluate(() => window.writtenKeyboardProbe());
+  await heads.nth(9).waitFor();
+  assert.equal(await p.inputValue("#view"), "2");
+  assert.equal(await low.count(), 1);
+  for (const [value, expected] of [["0",10],["4",1]]) {
+    await p.click('[data-page="settings"]');
+    await p.selectOption('[data-field="g.octaveCount"]', value);
+    await p.click("#panelClose");
+    await p.waitForFunction(n=>[...document.querySelectorAll("#score svg text")]
+      .filter(el=>el.textContent.includes("\ue51c")).length === n, expected);
+  }
 });
 
 test("Lead Guitar ends 8va before open-string pull-offs and covers the repeated chord slashes", async (t) => {

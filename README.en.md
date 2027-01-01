@@ -12,7 +12,8 @@ Read Guitar Pro scores in your browser and practice with a visual fretboard, dru
 
 - Standard notation respects manually set stem directions. Automatic stems adapt to pitch, beaming, and visible voices.
 - Fixed overlapping rests, extra rests under repeat symbols, doubled lyrics at rendering boundaries, and stems crossing half-note fret numbers in TAB.
-- Automatic 8va and 8vb lines can span short rests but stop at a full bar of silence. The score stays in place when chord labels appear or disappear.
+- With automatic 8va / 8vb enabled, matching octave marks in the same voice connect across short rests and stop at a full bar of silence. This also works for marks written in the original score, including keyboard parts.
+- The score stays in place when chord labels appear or disappear.
 - Faster startup and SoundFont switching. The web app reuses the cached built-in SoundFont across updates when its content is unchanged.
 
 ## Run locally

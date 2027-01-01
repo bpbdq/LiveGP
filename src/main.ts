@@ -822,8 +822,11 @@ function render(reload = false) {
   $("layout").textContent = msg(g.layout ? "横向" : "纵向");
   api.updateSettings();
   applyVoices(false);
-  if (tr.strings) for (const staff of tr.t.staves)
-    autoOttava(staff, simple || g.view === 3 ? 0 : g.octaveCount, g.octaveLines);
+  // All pitched staves can carry written octave marks. Only TAB instruments
+  // infer new ones from pitch. A keyboard still shows staff notation after
+  // switching from a guitar in TAB-only view.
+  if (!tr.drum) for (const staff of tr.t.staves)
+    autoOttava(staff, staff.showStandardNotation ? g.octaveCount : 0, g.octaveLines, tr.strings);
   lastBar = -1;
   oldStamp = "";
   api.renderTracks([tr.t]);
